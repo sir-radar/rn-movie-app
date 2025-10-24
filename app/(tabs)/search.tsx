@@ -21,7 +21,7 @@ const Search = () => {
     error,
     refetch: loadMovies,
     reset,
-  } = useFetch(() => fetchMovies({ query: debouncedQuery }), false);
+  } = useFetch(() => fetchMovies({ query: debouncedQuery }), { autoFetch: false });
 
   const handleSearch = useCallback((text: string) => setSearchQuery(text), []);
 

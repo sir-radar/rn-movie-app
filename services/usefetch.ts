@@ -1,37 +1,75 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-const useFetch = <T>(fetchFunction: () => Promise<T>, autoFetch = true) => {
+interface UseFetchOptions<T> {
+  autoFetch?: boolean;
+  deps?: unknown[];
+  onSuccess?: (data: T) => void;
+  onError?: (error: Error) => void;
+}
+
+export default function useFetch<T>(
+  fetchFunction: (signal?: AbortSignal) => Promise<T>,
+  options: UseFetchOptions<T> = {},
+) {
+  const { autoFetch = true, deps = [], onSuccess, onError } = options;
+
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const abortController = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
 
   const fetchData = useCallback(async () => {
+    // Cancel previous request
+    abortController.current?.abort();
+    const controller = new AbortController();
+    abortController.current = controller;
+
+    setLoading(true);
+    setError(null);
+
     try {
-      setLoading(true);
-      setError(null);
+      const result = await fetchFunction(controller.signal);
+      if (!mounted.current || controller.signal.aborted) return;
 
-      const result = await fetchFunction();
       setData(result);
+      onSuccess?.(result);
     } catch (err) {
-      setError(err instanceof Error ? err : new Error("An unknown error occurred"));
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchFunction]);
+      if (!mounted.current || controller.signal.aborted) return;
 
-  const reset = () => {
+      const error = err instanceof Error ? err : new Error("An unknown error occurred");
+      setError(error);
+      onError?.(error);
+    } finally {
+      if (mounted.current && !controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  }, [fetchFunction, onSuccess, onError]);
+
+  const reset = useCallback(() => {
     setData(null);
     setError(null);
     setLoading(false);
-  };
+  }, []);
 
   useEffect(() => {
-    if (autoFetch) {
-      fetchData();
-    }
-  }, [autoFetch, fetchData]);
+    if (autoFetch) fetchData();
+  }, [autoFetch, ...deps]);
 
-  return { data, loading, error, refetch: fetchData, reset };
-};
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      abortController.current?.abort();
+    };
+  }, []);
 
-export default useFetch;
+  return {
+    data,
+    loading,
+    error,
+    refetch: fetchData,
+    reset,
+  };
+}
